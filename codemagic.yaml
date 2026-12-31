@@ -9,35 +9,56 @@ workflows:
       xcode: 27.3
 
     scripts:
+      - name: Select Xcode
+        script: |
+          set -e
+          export DEVELOPER_DIR="/Applications/Xcode-27.3.app/Contents/Developer"
+          sudo xcode-select -s "$DEVELOPER_DIR"
+          xcodebuild -version
+
       - name: Install build dependencies
         script: |
           set -e
           brew install xcodegen
 
-      - name: Install Rust 1.95.0
+      - name: Install Rust
         script: |
           set -e
-
           curl --proto '=https' --tlsv1.2 -sSf \
             https://sh.rustup.rs | sh -s -- -y
 
           source "$HOME/.cargo/env"
-
           rustup toolchain install 1.95.0
           rustup default 1.95.0
-
           rustup target add aarch64-apple-ios
 
-          echo "Checking Rust..."
           rustc --version
           cargo --version
-          rustup target list --installed
+
+      - name: Install Metal Toolchain
+        script: |
+          set -e
+
+          export DEVELOPER_DIR="/Applications/Xcode-27.3.app/Contents/Developer"
+
+          echo "Checking Metal Toolchain..."
+
+          if ! xcrun --find metal >/dev/null 2>&1; then
+            echo "Metal is missing. Downloading..."
+
+            xcodebuild -downloadComponent metalToolchain
+          fi
+
+          echo "Verifying Metal compiler..."
+          xcrun --find metal
+          xcrun metal -v
+
+          echo "Metal Toolchain ready!"
 
       - name: Prepare MobileDive
         script: |
           set -e
           export PATH="$HOME/.cargo/bin:$PATH"
-
           export FLIGHT_FETCH_LOCKED=1
 
           bash Tools/prepare.sh
@@ -45,6 +66,9 @@ workflows:
       - name: Build unsigned iOS app
         script: |
           set -e
+
+          export DEVELOPER_DIR="/Applications/Xcode-27.3.app/Contents/Developer"
+          export PATH="$HOME/.cargo/bin:$PATH"
 
           PROJECT="build/TestFlight/src/MobileDive.xcodeproj"
 
@@ -81,10 +105,10 @@ workflows:
 
           zip -qry "$CM_BUILD_DIR/MobileDive-unsigned.ipa" Payload
 
-          echo "Unsigned IPA created successfully!"
+          echo "SUCCESS: MobileDive-unsigned.ipa created"
 
     artifacts:
       - MobileDive-unsigned.ipa
+      - build/DerivedData/Build/Products/Release-iphoneos/*.app
       - build/TestFlight/flight-core.log
       - /tmp/xcodebuild_logs/*.log
-      - build/DerivedData/Build/Products/Release-iphoneos/*.app
