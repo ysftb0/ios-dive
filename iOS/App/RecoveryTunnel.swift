@@ -8,6 +8,7 @@ import Foundation
 /// VPN they already run returns 10.7.0.1 to this phone, use it as it is.
 @MainActor final class RecoveryTunnel {
     static let providerID=(Bundle.main.bundleIdentifier ?? "io.github.pallavag.skydive.live")+".route"
+    static let externalOnly=true
     private var session:NETunnelProviderSession?
     private(set) var shared=false
     /// Another VPN was up when ours started, so iOS has disconnected it.
@@ -46,6 +47,18 @@ import Foundation
             session=nil
         }
         shared=false
+        // Free sideload: we can't add our own VPN profile, so rely on an
+        // external one (LocalDevVPN) that returns 10.7.0.1 to this phone.
+        if Self.externalOnly {
+            for _ in 0..<3 {
+                try Task.checkCancellation()
+                if await LoopbackProbe.returns(timeout:2000) {
+                    shared=true;displaced=false
+                    return
+                }
+            }
+            throw FlightFault.vpnPermission.traced("external-probe failed, vpn=\(LoopbackProbe.hasVPN())")
+        }
         let manager:NETunnelProviderManager
         do {
             let current=try await Self.existing()
