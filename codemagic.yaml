@@ -24,56 +24,41 @@ workflows:
       - name: Install Rust
         script: |
           set -e
-          curl --proto '=https' --tlsv1.2 -sSf \
-            https://sh.rustup.rs | sh -s -- -y
-
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           source "$HOME/.cargo/env"
           rustup toolchain install 1.95.0
           rustup default 1.95.0
           rustup target add aarch64-apple-ios
-
           rustc --version
           cargo --version
 
       - name: Install Metal Toolchain
         script: |
           set -e
-
           export DEVELOPER_DIR="/Applications/Xcode-27.3.app/Contents/Developer"
 
-          echo "Checking Metal Toolchain..."
+          echo "Downloading Metal Toolchain..."
+          xcodebuild -downloadComponent MetalToolchain
 
-          if ! xcrun --find metal >/dev/null 2>&1; then
-            echo "Metal is missing. Downloading..."
-
-            xcodebuild -downloadComponent metalToolchain
-          fi
-
-          echo "Verifying Metal compiler..."
+          echo "Verifying Metal..."
           xcrun --find metal
           xcrun metal -v
-
-          echo "Metal Toolchain ready!"
 
       - name: Prepare MobileDive
         script: |
           set -e
           export PATH="$HOME/.cargo/bin:$PATH"
           export FLIGHT_FETCH_LOCKED=1
-
           bash Tools/prepare.sh
 
       - name: Build unsigned iOS app
         script: |
           set -e
-
           export DEVELOPER_DIR="/Applications/Xcode-27.3.app/Contents/Developer"
           export PATH="$HOME/.cargo/bin:$PATH"
 
-          PROJECT="build/TestFlight/src/MobileDive.xcodeproj"
-
           xcodebuild \
-            -project "$PROJECT" \
+            -project build/TestFlight/src/MobileDive.xcodeproj \
             -scheme MobileDive \
             -configuration Release \
             -sdk iphoneos \
@@ -89,26 +74,21 @@ workflows:
           set -e
 
           APP_PATH="$CM_BUILD_DIR/build/DerivedData/Build/Products/Release-iphoneos/MobileDive.app"
-
-          if [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: MobileDive.app not found!"
-            exit 1
-          fi
-
           OUTPUT="$CM_BUILD_DIR/build/unsigned-ipa"
 
+          test -d "$APP_PATH" || {
+            echo "ERROR: MobileDive.app not found"
+            exit 1
+          }
+
           mkdir -p "$OUTPUT/Payload"
-
           cp -R "$APP_PATH" "$OUTPUT/Payload/"
-
           cd "$OUTPUT"
-
           zip -qry "$CM_BUILD_DIR/MobileDive-unsigned.ipa" Payload
 
-          echo "SUCCESS: MobileDive-unsigned.ipa created"
+          echo "SUCCESS: IPA CREATED"
 
     artifacts:
       - MobileDive-unsigned.ipa
       - build/DerivedData/Build/Products/Release-iphoneos/*.app
       - build/TestFlight/flight-core.log
-      - /tmp/xcodebuild_logs/*.log
