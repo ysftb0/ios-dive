@@ -1,0 +1,60 @@
+
+workflows:
+  ios-unsigned:
+    name: MobileDive - Unsigned IPA
+
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: 27.3
+      vars:
+        RUST_VERSION: "1.95.0"
+        PROJECT_PATH: "build/TestFlight/src/MobileDive.xcodeproj"
+        SCHEME: "MobileDive"
+
+    scripts:
+      - name: Verify Xcode
+        script: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install Rust
+        script: |
+          rustup toolchain install "$RUST_VERSION"
+          rustup target add --toolchain "$RUST_VERSION" aarch64-apple-ios
+          rustc +$RUST_VERSION --version
+
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+          xcodegen --version
+
+      - name: Prepare MobileDive
+        script: |
+          FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+
+      - name: Build unsigned iOS app
+        script: |
+          xcodebuild \
+            -project "$PROJECT_PATH" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/MobileDive.app build/ipa/Payload/
+          cd build/ipa
+          zip -qr MobileDive-unsigned.ipa Payload
+
+    artifacts:
+      - build/ipa/MobileDive-unsigned.ipa
+      - /tmp/xcodebuild_logs/*.log
