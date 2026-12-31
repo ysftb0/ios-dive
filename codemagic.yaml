@@ -1,48 +1,60 @@
 
 workflows:
-  ios-unsigned:
-    name: MobileDive - Unsigned IPA
-
-    instance_type: mac_mini_m2
+  ios-dive-unsigned:
+    name: iOS Dive - Unsigned IPA
     max_build_duration: 120
+    instance_type: mac_mini_m2
 
     environment:
       xcode: 27.3
-      vars:
-        RUST_VERSION: "1.95.0"
-        PROJECT_PATH: "build/TestFlight/src/MobileDive.xcodeproj"
-        SCHEME: "MobileDive"
 
     scripts:
-      - name: Verify Xcode
+      - name: Install build dependencies
         script: |
-          xcodebuild -version
-          xcodebuild -showsdks
-
-      - name: Install Rust
-        script: |
-          rustup toolchain install "$RUST_VERSION"
-          rustup target add --toolchain "$RUST_VERSION" aarch64-apple-ios
-          rustc +$RUST_VERSION --version
-
-      - name: Install XcodeGen
-        script: |
+          set -e
           brew install xcodegen
-          xcodegen --version
+
+      - name: Install Rust 1.95.0
+        script: |
+          set -e
+
+          curl --proto '=https' --tlsv1.2 -sSf \
+            https://sh.rustup.rs | sh -s -- -y
+
+          source "$HOME/.cargo/env"
+
+          rustup toolchain install 1.95.0
+          rustup default 1.95.0
+
+          rustup target add aarch64-apple-ios
+
+          echo "Checking Rust..."
+          rustc --version
+          cargo --version
+          rustup target list --installed
 
       - name: Prepare MobileDive
         script: |
-          FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+          set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
+
+          export FLIGHT_FETCH_LOCKED=1
+
+          bash Tools/prepare.sh
 
       - name: Build unsigned iOS app
         script: |
+          set -e
+
+          PROJECT="build/TestFlight/src/MobileDive.xcodeproj"
+
           xcodebuild \
-            -project "$PROJECT_PATH" \
-            -scheme "$SCHEME" \
+            -project "$PROJECT" \
+            -scheme MobileDive \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
+            -derivedDataPath "$CM_BUILD_DIR/build/DerivedData" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -50,11 +62,29 @@ workflows:
 
       - name: Package unsigned IPA
         script: |
-          mkdir -p build/ipa/Payload
-          cp -R build/DerivedData/Build/Products/Release-iphoneos/MobileDive.app build/ipa/Payload/
-          cd build/ipa
-          zip -qr MobileDive-unsigned.ipa Payload
+          set -e
+
+          APP_PATH="$CM_BUILD_DIR/build/DerivedData/Build/Products/Release-iphoneos/MobileDive.app"
+
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: MobileDive.app not found!"
+            exit 1
+          fi
+
+          OUTPUT="$CM_BUILD_DIR/build/unsigned-ipa"
+
+          mkdir -p "$OUTPUT/Payload"
+
+          cp -R "$APP_PATH" "$OUTPUT/Payload/"
+
+          cd "$OUTPUT"
+
+          zip -qry "$CM_BUILD_DIR/MobileDive-unsigned.ipa" Payload
+
+          echo "Unsigned IPA created successfully!"
 
     artifacts:
-      - build/ipa/MobileDive-unsigned.ipa
+      - MobileDive-unsigned.ipa
+      - build/TestFlight/flight-core.log
       - /tmp/xcodebuild_logs/*.log
+      - build/DerivedData/Build/Products/Release-iphoneos/*.app
