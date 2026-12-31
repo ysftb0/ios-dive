@@ -1,0 +1,59 @@
+
+name: Build Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.95.0
+          rustup target add --toolchain 1.95.0 aarch64-apple-ios
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare project
+        run: FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild \
+            -project build/TestFlight/src/MobileDive.xcodeproj \
+            -scheme MobileDive \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/MobileDive.app build/ipa/Payload/
+          cd build/ipa
+          zip -qr MobileDive-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MobileDive-unsigned-IPA
+          path: build/ipa/MobileDive-unsigned.ipa
+          retention-days: 7
